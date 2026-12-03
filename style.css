@@ -186,6 +186,7 @@ input:focus, select:focus, .ed:focus {
 /* 密碼欄＋顯示/隱藏按鈕 */
 .pwbox { position: relative; }
 .pwbox input { padding-right: 52px; }
+.pw-mask { -webkit-text-security: disc; text-security: disc; }   /* 把文字遮成圓點（輸入法選字時也看得到）*/
 .eye {
   position: absolute; right: 7px; top: 5px;
   display: grid; place-items: center;

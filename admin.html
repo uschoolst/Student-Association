@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>學生會公告端</title>
-  <link rel="stylesheet" href="style.css?v=3">
+  <link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
   <header><h1>學生會公告端</h1></header>
   <main id="m"></main>
 
-  <script src="common.js?v=3"></script>
+  <script src="common.js?v=4"></script>
   <script>
     /* =====================================================
        狀態
@@ -104,7 +104,7 @@
       main.innerHTML =
         '<div class="card"><h3>幹部登入</h3>' +
         '<div class="pwbox">' +
-          '<input id="pw" type="password" placeholder="請輸入密碼" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">' +
+          '<input id="pw" type="text" placeholder="請輸入密碼" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">' +
           `<button class="eye" id="eye" type="button" title="顯示密碼" aria-label="顯示密碼">${EYE}</button>` +
         '</div>' +
         `<p class="msg" id="msg">${esc(message)}</p>` +
@@ -112,13 +112,21 @@
 
       const pw = $('#pw');
       const msg = $('#msg');
+
+      // 密碼框刻意不用 type="password"：瀏覽器會擋掉輸入法，導致注音／中文密碼看不到、也不能用 Backspace。
+      // 改成一般文字框，再用 CSS 把字遮成圓點；如果瀏覽器不支援遮罩，才退回 type="password"。
+      const canMask = CSS.supports('-webkit-text-security', 'disc');
+      if (canMask) pw.classList.add('pw-mask');
+      else pw.type = 'password';
       pw.focus();
 
-      // 顯示／隱藏密碼
+      const isHidden = () => (canMask ? pw.classList.contains('pw-mask') : pw.type === 'password');
+
       $('#eye').onclick = () => {
-        const hidden = pw.type === 'password';
-        pw.type = hidden ? 'text' : 'password';
-        $('#eye').innerHTML = hidden ? EYE_OFF : EYE;
+        const hide = !isHidden();
+        if (canMask) pw.classList.toggle('pw-mask', hide);
+        else pw.type = hide ? 'password' : 'text';
+        $('#eye').innerHTML = hide ? EYE : EYE_OFF;
         pw.focus();
       };
 
@@ -143,7 +151,8 @@
       };
 
       $('#go').onclick = submit;
-      pw.onkeydown = (e) => e.key === 'Enter' && submit();
+      // 輸入法選字時按 Enter 是「確定選字」，不能當成送出
+      pw.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) submit(); };
     }
 
     // 登出（清掉憑證並回到登入頁）
