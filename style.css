@@ -1,0 +1,181 @@
+/* ===== 配色（改這裡就能換整站顏色）===== */
+:root {
+  --dark:    #12332F;   /* 頂欄、標題 */
+  --primary: #0F766E;   /* 按鈕、選取中 */
+  --soft:    #D9EEE9;   /* 行事曆「今天」、小按鈕底色 */
+  --line:    #E3DED3;   /* 邊框 */
+  --accent:  #F4A261;   /* 頂欄下方的點綴線 */
+  --bg:      #FAF8F4;   /* 頁面背景 */
+  --gray:    #667085;
+}
+
+/* ===== 基本 ===== */
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font: 16px/1.7 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  background: var(--bg);
+  color: #1F2933;
+}
+
+main { max-width: 860px; margin: 0 auto; padding: 16px; }
+
+/* ===== 頂欄與導覽 ===== */
+header {
+  background: var(--dark);
+  color: #fff;
+  padding: 18px 0 14px;
+  border-bottom: 4px solid var(--accent);
+}
+
+header h1 { max-width: 860px; margin: 0 auto; padding: 0 16px; font-size: 22px; }
+
+nav { max-width: 860px; margin: 12px auto 0; padding: 0 16px; display: flex; gap: 8px; }
+
+/* 導覽按鈕與篩選標籤共用 */
+nav a, .chip {
+  display: inline-block;
+  padding: 4px 16px;
+  border-radius: 99px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--dark);
+  font-size: 15px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+nav a.on, .chip.on { background: var(--primary); color: #fff; border-color: var(--primary); }
+
+.chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+
+/* ===== 卡片、標籤 ===== */
+.card {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px 20px;
+  margin-bottom: 14px;
+}
+
+.card h3 { margin: 6px 0; color: var(--dark); }
+.meta    { color: var(--gray); font-size: 13px; }
+
+.tag {                       /* 組別小標籤（顏色由 common.js 的 GROUPS 設定）*/
+  display: inline-block;
+  padding: 0 10px;
+  margin-right: 8px;
+  border-radius: 99px;
+  font-size: 12px;
+}
+
+/* ===== 公告內文 ===== */
+.body ul { padding-left: 22px; margin: 6px 0; }
+
+.imgs { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; margin-top: 8px; }
+.imgs img { width: 100%; border-radius: 8px; }
+
+/* 細螢光筆：只塗文字下方約 38%（顏色 #FAE148）*/
+.hl,
+.ed span[style*="250, 225, 72"],
+.ed span[style*="fae148"] {
+  background: linear-gradient(transparent 62%, #FAE148 62%) !important;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* ===== 表單、編輯器 ===== */
+input, select {
+  width: 100%;
+  padding: 9px 12px;
+  margin: 0 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+}
+
+.tb { display: flex; gap: 6px; margin-bottom: 6px; }
+
+.tb button {
+  padding: 2px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ed {
+  min-height: 140px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  outline: none;
+}
+
+.ed:focus { border-color: var(--primary); }
+.ed ul    { padding-left: 22px; }
+
+/* ===== 按鈕 ===== */
+.btn {
+  padding: 8px 20px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--primary);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.btn.ghost { padding: 3px 14px; background: none; color: var(--primary); border: 1px solid var(--primary); }
+
+/* ===== 版面小工具 ===== */
+.row  { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.sp   { flex: 1; }
+.acts { display: flex; gap: 8px; margin-top: 8px; }
+
+/* ===== 彈出視窗（編輯公告）===== */
+.modal { position: fixed; inset: 0; z-index: 9; padding: 20px; overflow: auto; background: #12332Faa; }
+.modal .card { max-width: 680px; margin: 0 auto; }
+
+.thumbs { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+.thumbs img { height: 64px; border-radius: 6px; cursor: pointer; }
+
+/* ===== 行事曆 ===== */
+.ch { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+
+.ch button {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--soft);
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.cg { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.wd { text-align: center; font-style: normal; font-size: 13px; color: var(--gray); }
+
+.cd { min-height: 64px; padding: 2px 3px; border-radius: 6px; background: var(--bg); font-size: 12px; overflow: hidden; }
+.cd.td   { background: var(--soft); }
+.cd span { font-weight: 700; color: var(--dark); }
+
+.cd em {                     /* 日期格裡的活動條 */
+  display: block;
+  margin-top: 2px;
+  padding: 0 4px;
+  border-radius: 3px;
+  font-style: normal;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 560px) {
+  .cd    { min-height: 48px; }
+  .cd em { font-size: 10px; }
+}

@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>學生會公告</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>學生會公告</h1>
+    <nav>
+      <a href="#a">公告</a>
+      <a href="#c">行事曆</a>
+      <a href="#f">提供意見</a>
+    </nav>
+  </header>
+
+  <main>
+    <section id="a">載入中…</section>
+    <section id="c"></section>
+    <section id="f"></section>
+  </main>
+
+  <script src="common.js"></script>
+  <script>
+    let announcements = [];
+    let events = [];
+    let filterGroup = '';                       // 空字串 = 顯示全部組別
+
+    /* ---------- 分頁切換（用網址 # 區分）---------- */
+    const sections = { a: $('#a'), c: $('#c'), f: $('#f') };
+
+    function route() {
+      const current = (location.hash || '#a').slice(1);
+      for (const key in sections) sections[key].hidden = key !== current;
+      document.querySelectorAll('nav a').forEach((link) =>
+        link.classList.toggle('on', link.hash === '#' + current));
+    }
+    addEventListener('hashchange', route);
+    route();
+
+    /* ---------- 公告頁 ---------- */
+    function drawAnnouncements() {
+      const chips =
+        `<span class="chip${filterGroup ? '' : ' on'}" data-g="">全部</span>` +
+        Object.keys(GROUPS)
+          .map((g) => `<span class="chip${filterGroup === g ? ' on' : ''}" data-g="${g}">${g}</span>`)
+          .join('');
+
+      const cards = announcements
+        .filter((a) => !filterGroup || a.group === filterGroup)
+        .map((a) => `<div class="card">${annHTML(a)}</div>`)
+        .join('');
+
+      $('#a').innerHTML = `<div class="chips">${chips}</div>` + (cards || '<p class="meta">目前沒有公告</p>');
+
+      document.querySelectorAll('#a .chip').forEach((chip) => {
+        chip.onclick = () => { filterGroup = chip.dataset.g; drawAnnouncements(); };
+      });
+    }
+
+    /* ---------- 行事曆頁 ---------- */
+    function drawCalendar() {
+      const upcoming = events
+        .filter((e) => (e.end || e.date) >= today)
+        .sort((x, y) => (x.date < y.date ? -1 : 1))
+        .slice(0, 6);                           // 近期活動顯示幾筆
+
+      $('#c').innerHTML =
+        '<div class="card" id="cal"></div>' +
+        '<h3>近期活動</h3>' +
+        (upcoming.map(evRow).join('') || '<p class="meta">近期沒有活動</p>');
+
+      cal($('#cal'), events);
+    }
+
+    /* ---------- 載入資料 ---------- */
+    api('list')
+      .then((res) => {
+        announcements = res.announcements;
+        events = res.events;
+        drawAnnouncements();
+        drawCalendar();
+      })
+      .catch((err) => { $('#a').textContent = '載入失敗：' + err.message; });
+
+    /* ---------- 提供意見頁 ---------- */
+    $('#f').innerHTML =
+      '<div class="card">' +
+        '<h3>提供意見</h3>' +
+        '<input id="ft" placeholder="標題" maxlength="100">' +
+        '<input id="fn" placeholder="提供者姓名" maxlength="50">' +
+        '<div id="fe"></div>' +
+        '<button class="btn" id="fs">送出</button>' +
+      '</div>';
+
+    const feedbackEditor = $('#fe');
+    mkEditor(feedbackEditor);
+
+    $('#fs').onclick = async () => {
+      const title = $('#ft').value.trim();
+      const name = $('#fn').value.trim();
+      if (!title || !name || !feedbackEditor.text()) return alert('請填寫標題、姓名與內容');
+
+      try {
+        await api('feedback', { title, name, body: feedbackEditor.get() });
+        alert('已送出，謝謝你的意見！');
+        location.reload();
+      } catch (err) {
+        alert(err.message);
+      }
+    };
+  </script>
+</body>
+</html>
