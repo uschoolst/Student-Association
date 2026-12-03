@@ -5,7 +5,7 @@
 /* ---------- 設定 ---------- */
 
 // 部署 Apps Script 後，把「網頁應用程式網址」貼在這裡
-const API = 'https://script.google.com/macros/s/AKfycbxSjvsWWRVfmEVmd_sLd-TQRSf90INd6nZppuZAE8gy288WjwFFzogcAx59nwWlVlDWTg/exec';
+const API = 'https://script.google.com/macros/s/AKfycbwC0PSkxX0mvjIqfmZzbHzfPcJ4Mx_Wz2olZ8BfzMKCCW6KKQk0CIgLF-NVEOhcYDdw8g/exec';
 
 // 組別標籤顏色：[背景色, 文字色]（低飽和、六組各自不同）
 // 要新增或改名組別，記得 code.gs 的 GROUPS 也要同步改
@@ -37,6 +37,17 @@ function tag(group) {
   const [bg, fg] = GROUPS[group] || ['#E5E7EB', '#4B5563'];
   return `<span class="tag" style="background:${bg};color:${fg}">${esc(group)}</span>`;
 }
+
+
+// 把組別顏色變成 CSS 變數，卡片用它來上色（--gb 淡底色、--gc 主色）
+function groupVars(group) {
+  const [bg, fg] = GROUPS[group] || ['#E5E7EB', '#4B5563'];
+  return `--gb:${bg};--gc:${fg}`;
+}
+
+// 一張公告卡片；extra 可放按鈕等額外內容
+const annCard = (a, extra = '') =>
+  `<div class="card ann" style="${groupVars(a.group)}">${annHTML(a)}${extra}</div>`;
 
 
 /* ---------- 提示訊息（取代 alert / confirm）---------- */
@@ -200,13 +211,22 @@ function unwrapHighlight(node) {
 
 /* ---------- 文字編輯器（項目符號、粗體、螢光筆）---------- */
 
+const SVG = (inner) =>
+  `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
+
+const ICON = {
+  list: SVG('<circle cx="5" cy="7" r="1" fill="currentColor"/><circle cx="5" cy="12" r="1" fill="currentColor"/><circle cx="5" cy="17" r="1" fill="currentColor"/><path d="M10 7h10M10 12h10M10 17h10"/>'),
+  bold: '<b style="font-size:18px;line-height:1">B</b>',
+  pen:  SVG('<path d="M4 21h16" stroke="#FAE148" stroke-width="4"/><path d="M14.5 4.5l5 5L11 18H6v-5z"/>'),
+};
+
 // 用法：mkEditor(容器, 初始HTML)；之後 容器.get() 取得內容、容器.text() 取得純文字
 function mkEditor(host, html = '') {
   host.innerHTML =
     '<div class="tb">' +
-      '<button data-c="insertUnorderedList">• 項目</button>' +
-      '<button data-c="bold"><b>B</b></button>' +
-      '<button data-c="hl">螢光筆</button>' +
+      `<button type="button" data-c="insertUnorderedList" title="項目符號" aria-label="項目符號">${ICON.list}</button>` +
+      `<button type="button" data-c="bold" title="粗體" aria-label="粗體">${ICON.bold}</button>` +
+      `<button type="button" data-c="hl" title="螢光筆" aria-label="螢光筆">${ICON.pen}</button>` +
     '</div>' +
     '<div class="ed" contenteditable></div>';
 
@@ -250,9 +270,9 @@ function annHTML(a) {
   );
 }
 
-// 一筆活動（近期活動清單用）
-const evRow = (e) =>
-  `<div class="card">${tag(e.group)}<b>${esc(e.date)}${e.end ? ' ~ ' + esc(e.end) : ''} ${esc(e.time)}</b>　${esc(e.title)}</div>`;
+// 一筆活動（近期活動清單用）；extra 可放按鈕
+const evRow = (e, extra = '') =>
+  `<div class="card ann" style="${groupVars(e.group)}">${tag(e.group)}<b>${esc(e.date)}${e.end ? ' ~ ' + esc(e.end) : ''} ${esc(e.time)}</b>　${esc(e.title)}${extra}</div>`;
 
 
 /* ---------- 行事曆（純 HTML/CSS 製作）---------- */

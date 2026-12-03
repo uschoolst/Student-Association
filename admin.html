@@ -4,20 +4,35 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>學生會公告端</title>
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
   <header><h1>學生會公告端</h1></header>
   <main id="m"></main>
 
-  <script src="common.js?v=2"></script>
+  <script src="common.js?v=3"></script>
   <script>
+    /* =====================================================
+       狀態
+       ===================================================== */
     let token = sessionStorage.token;           // 登入憑證（關閉分頁就消失）
     let group = sessionStorage.group;           // 目前選的組別
     let tab = 'a';                              // a=公告  e=活動日曆  f=意見箱
+    let DB = null;                              // 本機資料：{ announcements, events, feedback }
+    let pending = 0;                            // 還在送往後端的操作數量
+    let needRefresh = true;                     // 切換分頁時，在背景向後端更新資料
+    let editing = {};                           // 活動分頁：正在編輯的活動（空物件 = 新增）
     const main = $('#m');
+    const DRIVE = 'https://lh3.googleusercontent.com/d/';
 
-    /* ---------- 共用：需要登入的呼叫；登入過期就回登入頁 ---------- */
+    const newId = () => crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(16).slice(2);
+
+
+    /* =====================================================
+       與後端溝通
+       ===================================================== */
+
+    // 需要登入的呼叫；登入過期就回登入頁，其他錯誤用提示訊息顯示
     async function call(action, data = {}) {
       try {
         return await api(action, { token, ...data });
@@ -28,26 +43,70 @@
       }
     }
 
-    // 登出（清掉憑證並回到登入頁）
-    function logout(message = '') {
-      sessionStorage.clear();
-      token = group = undefined;
-      showLogin(message);
+    // 先改畫面、再送後端（畫面不用等後端）；後端失敗就復原
+    async function mutate(apply, request, doneMessage) {
+      const backup = JSON.stringify(DB);
+      pending++;
+      apply();
+      show();
+      try {
+        await request();
+        if (doneMessage) toast(doneMessage);
+      } catch (err) {
+        DB = JSON.parse(backup);                // 失敗：還原（錯誤訊息 call() 已經顯示）
+        show();
+      } finally {
+        pending--;
+      }
     }
 
-    // 刪除前先確認
+    // 背景向後端更新資料，有變動才重畫（避免畫面被舊資料蓋掉：有操作進行中就跳過）
+    async function refresh(draw) {
+      if (!needRefresh) return;
+      needRefresh = false;
+      const thisTab = tab;
+      try {
+        const fresh = thisTab === 'f'
+          ? { feedback: (await api('listFb', { token })).items }
+          : await api('list');
+        if (pending || tab !== thisTab) return;
+        const changed = Object.keys(fresh).some((k) => JSON.stringify(fresh[k]) !== JSON.stringify(DB[k]));
+        if (changed) { Object.assign(DB, fresh); draw(true); }
+      } catch (err) { /* 背景更新失敗就維持現狀 */ }
+    }
+
+    async function ensureDB() {
+      if (!DB) {
+        DB = { ...(await api('list')), feedback: null };
+        needRefresh = false;
+      }
+    }
+
+    // 刪除（先確認，再立刻從畫面移除）
     async function remove(kind, id) {
       if (!(await ask('確定刪除？無法復原'))) return;
-      await call('del', { kind, id });
-      show();
+      const key = { ann: 'announcements', event: 'events', fb: 'feedback' }[kind];
+      mutate(
+        () => { DB[key] = DB[key].filter((x) => x.id !== id); },
+        () => call('del', { kind, id }),
+        '已刪除'
+      );
     }
 
-    /* ---------- 步驟 1：登入 ---------- */
+
+    /* =====================================================
+       步驟 1：登入
+       ===================================================== */
+    const EYE = SVG('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>');
+    const EYE_OFF = SVG('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 4l16 16"/>');
+
     function showLogin(message = '') {
       main.innerHTML =
         '<div class="card"><h3>幹部登入</h3>' +
-        '<div class="pwbox"><input id="pw" type="password" placeholder="請輸入密碼" autocomplete="current-password">' +
-        '<button class="eye" id="eye" type="button">顯示</button></div>' +
+        '<div class="pwbox">' +
+          '<input id="pw" type="password" placeholder="請輸入密碼" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">' +
+          `<button class="eye" id="eye" type="button" title="顯示密碼" aria-label="顯示密碼">${EYE}</button>` +
+        '</div>' +
         `<p class="msg" id="msg">${esc(message)}</p>` +
         '<button class="btn" id="go">登入</button></div>';
 
@@ -59,23 +118,26 @@
       $('#eye').onclick = () => {
         const hidden = pw.type === 'password';
         pw.type = hidden ? 'text' : 'password';
-        $('#eye').textContent = hidden ? '隱藏' : '顯示';
+        $('#eye').innerHTML = hidden ? EYE_OFF : EYE;
+        pw.focus();
       };
 
       const submit = async () => {
-        if (!pw.value) { msg.className = 'msg'; msg.textContent = '請先輸入密碼'; return; }
+        const password = pw.value.trim();
+        if (!password) { msg.className = 'msg'; msg.textContent = '請先輸入密碼'; return; }
 
         $('#go').disabled = true;
         msg.className = 'msg ok';
-        msg.textContent = '登入中…';
+        msg.textContent = '登入中…（第一次連線可能要幾秒）';
 
         try {
-          const res = await api('login', { password: pw.value });
+          const res = await api('login', { password });
           token = sessionStorage.token = res.token;
+          api('list').then((r) => { if (!DB) { DB = { ...r, feedback: null }; needRefresh = false; } }).catch(() => {});   // 先預載資料
           show();
         } catch (err) {
           msg.className = 'msg';
-          msg.textContent = err.message;          // 直接顯示在頁面上（密碼錯誤、連線失敗等）
+          msg.textContent = err.message;
           $('#go').disabled = false;
         }
       };
@@ -84,7 +146,18 @@
       pw.onkeydown = (e) => e.key === 'Enter' && submit();
     }
 
-    /* ---------- 步驟 2：選組別 ---------- */
+    // 登出（清掉憑證並回到登入頁）
+    function logout(message = '') {
+      sessionStorage.clear();
+      token = group = undefined;
+      DB = null;
+      showLogin(message);
+    }
+
+
+    /* =====================================================
+       步驟 2：選組別
+       ===================================================== */
     function showGroupPicker() {
       main.innerHTML =
         '<div class="card"><h3>選擇你的組別</h3><div class="chips">' +
@@ -96,7 +169,10 @@
       });
     }
 
-    /* ---------- 步驟 3：主畫面（上方列 + 分頁 + 內容）---------- */
+
+    /* =====================================================
+       步驟 3：主畫面（上方列 + 分頁 + 內容）
+       ===================================================== */
     function show() {
       if (!token) return showLogin();
       if (!group) return showGroupPicker();
@@ -115,26 +191,32 @@
       $('#sw').onclick = () => { group = sessionStorage.group = ''; show(); };
       $('#lo').onclick = () => logout();
       main.querySelectorAll('[data-t]').forEach((chip) => {
-        chip.onclick = () => { tab = chip.dataset.t; show(); };
+        chip.onclick = () => { tab = chip.dataset.t; needRefresh = true; show(); };
       });
 
       ({ a: paneAnnouncements, e: paneEvents, f: paneFeedback })[tab]();
     }
 
+
     /* =====================================================
        分頁一：公告（只顯示、編輯自己組別的）
        ===================================================== */
     async function paneAnnouncements() {
-      const res = await api('list');
-      const mine = res.announcements.filter((a) => a.group === group);
+      await ensureDB();
+      drawAnnouncements();
+      refresh(drawAnnouncements);
+    }
+
+    function drawAnnouncements() {
+      if (tab !== 'a') return;
+      const mine = DB.announcements.filter((a) => a.group === group);
 
       $('#pane').innerHTML =
-        '<button class="btn" id="nw">＋ 新增公告</button><div style="height:12px"></div>' +
-        (mine.map((a, i) =>
-          `<div class="card">${annHTML(a)}` +
+        '<button class="btn" id="nw">＋ 新增公告</button><div style="height:14px"></div>' +
+        (mine.map((a, i) => annCard(a,
           `<div class="acts"><button class="btn ghost" data-e="${i}">編輯</button>` +
-          `<button class="btn ghost" data-d="${i}">刪除</button></div></div>`
-        ).join('') || '<p class="meta">這個組別還沒有公告</p>');
+          `<button class="btn ghost" data-d="${i}">刪除</button></div>`
+        )).join('') || '<p class="meta">這個組別還沒有公告</p>');
 
       $('#nw').onclick = () => openEditor({});
       $('#pane').querySelectorAll('[data-e]').forEach((b) => b.onclick = () => openEditor(mine[b.dataset.e]));
@@ -159,13 +241,13 @@
 
     // 新增／編輯公告的彈出視窗（a 為空物件 = 新增）
     function openEditor(a) {
-      let images = JSON.parse(a.imgs || '[]');  // 已上傳的圖片 ID
-      const previews = {};                      // 剛上傳的圖先用本機預覽，避免 Drive 還沒生效
+      // 附圖清單：id 是雲端硬碟檔案、src 是顯示用的圖、up 代表還在上傳
+      const items = JSON.parse(a.imgs || '[]').map((id) => ({ id, src: DRIVE + id, up: false }));
 
       const modal = document.createElement('div');
       modal.className = 'modal';
       modal.innerHTML =
-        `<div class="card"><h3>${a.id ? '編輯' : '新增'}公告 ${tag(group)}</h3>` +
+        `<div class="card ann" style="${groupVars(group)}"><h3>${a.id ? '編輯' : '新增'}公告 ${tag(group)}</h3>` +
         `<input id="t" placeholder="標題" maxlength="100" value="${esc(a.title)}">` +
         '<div id="e"></div>' +
         '<b>附圖</b><div class="thumbs" id="th"></div>' +
@@ -177,65 +259,94 @@
       const editor = $('#e', modal);
       mkEditor(editor, clean(a.body || ''));
 
-      // 縮圖列（點圖片可移除）
+      // 縮圖列（點圖片可移除，上傳中的不能點）
       function drawThumbs() {
-        $('#th', modal).innerHTML = images
-          .map((id, n) => `<img data-n="${n}" title="點擊移除" src="${previews[id] || 'https://lh3.googleusercontent.com/d/' + id}">`)
+        $('#th', modal).innerHTML = items
+          .map((it, n) => `<img class="${it.up ? 'up' : ''}" data-n="${n}" title="${it.up ? '上傳中…' : '點擊移除'}" src="${esc(it.src)}">`)
           .join('');
         $('#th', modal).querySelectorAll('img').forEach((img) => {
-          img.onclick = () => { images.splice(img.dataset.n, 1); drawThumbs(); };
+          img.onclick = () => {
+            if (items[img.dataset.n].up) return;
+            items.splice(img.dataset.n, 1);
+            drawThumbs();
+          };
         });
       }
       drawThumbs();
 
-      // 選擇圖片後立即上傳
-      $('#fi', modal).onchange = async (ev) => {
-        for (const file of ev.target.files) {
+      // 選擇圖片：縮圖馬上出現，多張圖同時上傳
+      $('#fi', modal).onchange = (ev) => {
+        [...ev.target.files].forEach(async (file) => {
           const dataUrl = await resizeImage(file);
-          try {
-            const res = await call('upload', { data: dataUrl.split(',')[1] });
-            previews[res.id] = dataUrl;
-            images.push(res.id);
-            drawThumbs();
-          } catch (err) { /* call() 已經顯示錯誤 */ }
-        }
+          const item = { id: null, src: dataUrl, up: true };
+          items.push(item);
+          drawThumbs();
+
+          call('upload', { data: dataUrl.split(',')[1] })
+            .then((res) => { item.id = res.id; item.up = false; drawThumbs(); })
+            .catch(() => { items.splice(items.indexOf(item), 1); drawThumbs(); });
+        });
         ev.target.value = '';
       };
 
       $('#cx', modal).onclick = () => modal.remove();
 
-      // 送出
-      $('#ok', modal).onclick = async () => {
+      // 送出：視窗馬上關閉，公告立刻出現在清單
+      $('#ok', modal).onclick = () => {
         const title = $('#t', modal).value.trim();
         if (!title || !editor.text()) return toast('請輸入標題與內容');
+        if (items.some((it) => it.up)) return toast('圖片還在上傳，請稍候一下');
 
-        try {
-          $('#ok', modal).disabled = true;
-          await call('saveAnn', { id: a.id, group, title, body: editor.get(), imgs: JSON.stringify(images) });
-          modal.remove();
-          show();
-        } catch (err) {
-          $('#ok', modal).disabled = false;
-        }
+        const now = new Date().toISOString();
+        const rec = {
+          id: a.id || newId(),
+          group,
+          title,
+          body: editor.get(),
+          imgs: JSON.stringify(items.map((it) => it.id)),
+          created: a.created || now,
+          updated: now,
+        };
+        modal.remove();
+
+        mutate(
+          () => {
+            const i = DB.announcements.findIndex((x) => x.id === rec.id);
+            if (i < 0) DB.announcements.unshift(rec);
+            else DB.announcements[i] = rec;
+          },
+          () => call('saveAnn', { id: rec.id, group, title, body: rec.body, imgs: rec.imgs }),
+          '公告已送出'
+        );
       };
     }
+
 
     /* =====================================================
        分頁二：活動日曆（所有組別都能調整）
        ===================================================== */
     async function paneEvents() {
-      const events = (await api('list')).events.sort((x, y) => (x.date < y.date ? -1 : 1));
-      let editing = {};                         // 目前正在編輯的活動（空物件 = 新增）
+      await ensureDB();
+      drawEvents();
+      refresh(drawEvents);
+    }
+
+    function drawEvents(isRefresh) {
+      if (tab !== 'e') return;
+      // 背景更新時，如果表單正在填寫就不要重畫，以免內容被清掉
+      if (isRefresh && $('#ti') && ($('#ti').value || $('#d').value)) return;
+
+      editing = {};
+      const events = [...DB.events].sort((x, y) => (x.date < y.date ? -1 : 1));
 
       const groupOptions = Object.keys(GROUPS)
         .map((g) => `<option${g === group ? ' selected' : ''}>${g}</option>`)
         .join('');
 
-      const list = events.map((x, i) =>
-        `<div class="card">${tag(x.group)}<b>${esc(x.date)}${x.end ? ' ~ ' + esc(x.end) : ''} ${esc(x.time)}</b>　${esc(x.title)}` +
+      const list = events.map((x, i) => evRow(x,
         `<div class="acts"><button class="btn ghost" data-e="${i}">編輯</button>` +
-        `<button class="btn ghost" data-d="${i}">刪除</button></div></div>`
-      ).join('');
+        `<button class="btn ghost" data-d="${i}">刪除</button></div>`
+      )).join('');
 
       $('#pane').innerHTML =
         '<div class="card"><h3 id="ft">新增活動</h3>' +
@@ -264,7 +375,7 @@
           $('#tm').value = editing.time;
           $('#ti').value = editing.title;
           $('#g').value = editing.group;
-          scrollTo(0, 0);
+          scrollTo({ top: 0, behavior: 'smooth' });
         };
       });
 
@@ -272,36 +383,58 @@
         b.onclick = () => remove('event', events[b.dataset.d].id);
       });
 
-      $('#sv').onclick = async () => {
+      // 儲存：清單立刻更新
+      $('#sv').onclick = () => {
         if (!$('#d').value || !$('#ti').value.trim()) return toast('請填日期與活動名稱');
-        await call('saveEvent', {
-          id: editing.id,
+
+        const rec = {
+          id: editing.id || newId(),
           date: $('#d').value,
           end: $('#n').value,
           time: $('#tm').value,
           title: $('#ti').value.trim(),
           group: $('#g').value,
-        });
-        toast('已儲存');
-        show();
+        };
+
+        mutate(
+          () => {
+            const i = DB.events.findIndex((x) => x.id === rec.id);
+            if (i < 0) DB.events.push(rec);
+            else DB.events[i] = rec;
+          },
+          () => call('saveEvent', rec),
+          '活動已儲存'
+        );
       };
     }
+
 
     /* =====================================================
        分頁三：意見箱
        ===================================================== */
     async function paneFeedback() {
-      const res = await call('listFb');
+      if (!DB) await ensureDB();
+      if (!DB.feedback) {
+        DB.feedback = (await call('listFb')).items;
+        needRefresh = false;
+      }
+      drawFeedback();
+      refresh(drawFeedback);
+    }
+
+    function drawFeedback() {
+      if (tab !== 'f') return;
+      const items = DB.feedback;
 
       $('#pane').innerHTML =
-        res.items.map((x, i) =>
+        items.map((x, i) =>
           `<div class="card"><span class="meta">${fmt(x.created)} · ${esc(x.name)}</span>` +
           `<h3>${esc(x.title)}</h3><div class="body">${clean(x.body)}</div>` +
           `<div class="acts"><button class="btn ghost" data-d="${i}">刪除</button></div></div>`
         ).join('') || '<p class="meta">目前沒有意見</p>';
 
       $('#pane').querySelectorAll('[data-d]').forEach((b) => {
-        b.onclick = () => remove('fb', res.items[b.dataset.d].id);
+        b.onclick = () => remove('fb', items[b.dataset.d].id);
       });
     }
 

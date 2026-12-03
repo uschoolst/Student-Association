@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>學生會公告</title>
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
   <header>
@@ -22,7 +22,7 @@
     <section id="f"></section>
   </main>
 
-  <script src="common.js?v=2"></script>
+  <script src="common.js?v=3"></script>
   <script>
     let announcements = [];
     let events = [];
@@ -50,7 +50,7 @@
 
       const cards = announcements
         .filter((a) => !filterGroup || a.group === filterGroup)
-        .map((a) => `<div class="card">${annHTML(a)}</div>`)
+        .map((a) => annCard(a))
         .join('');
 
       $('#a').innerHTML = `<div class="chips">${chips}</div>` + (cards || '<p class="meta">目前沒有公告</p>');
@@ -75,15 +75,31 @@
       cal($('#cal'), events);
     }
 
-    /* ---------- 載入資料 ---------- */
+    /* ---------- 載入資料（先顯示上次的資料，再背景更新，開頁更快）---------- */
+    const CACHE_KEY = 'council-list-v1';
+    let lastJSON = '';
+
+    function render(res) {
+      announcements = res.announcements;
+      events = res.events;
+      drawAnnouncements();
+      drawCalendar();
+    }
+
+    try {
+      const saved = localStorage.getItem(CACHE_KEY);
+      if (saved) { render(JSON.parse(saved)); lastJSON = saved; }
+    } catch (err) { /* 沒有舊資料就算了 */ }
+
     api('list')
       .then((res) => {
-        announcements = res.announcements;
-        events = res.events;
-        drawAnnouncements();
-        drawCalendar();
+        const json = JSON.stringify(res);
+        if (json === lastJSON) return;                          // 沒變動就不用重畫
+        try { localStorage.setItem(CACHE_KEY, json); } catch (err) {}
+        lastJSON = json;
+        render(res);
       })
-      .catch((err) => { $('#a').textContent = '載入失敗：' + err.message; });
+      .catch((err) => { if (!lastJSON) $('#a').textContent = '載入失敗：' + err.message; });
 
     /* ---------- 提供意見頁 ---------- */
     $('#f').innerHTML =
@@ -101,16 +117,22 @@
     $('#fs').onclick = async () => {
       const title = $('#ft').value.trim();
       const name = $('#fn').value.trim();
+      const body = feedbackEditor.get();
       if (!title || !name || !feedbackEditor.text()) return toast('請填寫標題、姓名與內容');
 
+      // 先清空表單、顯示已送出（不讓人乾等），真的失敗再把內容放回去
+      $('#ft').value = '';
+      $('#fn').value = '';
+      mkEditor(feedbackEditor);
+      toast('已送出，謝謝你的意見！');
+
       try {
-        await api('feedback', { title, name, body: feedbackEditor.get() });
-        toast('已送出，謝謝你的意見！');
-        $('#ft').value = '';
-        $('#fn').value = '';
-        mkEditor(feedbackEditor);                 // 清空編輯器
+        await api('feedback', { title, name, body });
       } catch (err) {
-        toast(err.message);
+        $('#ft').value = title;
+        $('#fn').value = name;
+        mkEditor(feedbackEditor, body);
+        toast('送出失敗：' + err.message);
       }
     };
   </script>
