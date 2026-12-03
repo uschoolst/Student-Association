@@ -22,38 +22,66 @@
       try {
         return await api(action, { token, ...data });
       } catch (err) {
-        alert(err.message);
-        if (/過期/.test(err.message)) { sessionStorage.clear(); location.reload(); }
+        if (/過期/.test(err.message)) logout(err.message);
+        else toast(err.message);
         throw err;
       }
     }
 
+    // 登出（清掉憑證並回到登入頁）
+    function logout(message = '') {
+      sessionStorage.clear();
+      token = group = undefined;
+      showLogin(message);
+    }
+
     // 刪除前先確認
     async function remove(kind, id) {
-      if (!confirm('確定刪除？無法復原')) return;
+      if (!(await ask('確定刪除？無法復原'))) return;
       await call('del', { kind, id });
       show();
     }
 
     /* ---------- 步驟 1：登入 ---------- */
-    function showLogin() {
+    function showLogin(message = '') {
       main.innerHTML =
         '<div class="card"><h3>幹部登入</h3>' +
-        '<input id="pw" type="password" placeholder="密碼">' +
+        '<div class="pwbox"><input id="pw" type="password" placeholder="請輸入密碼" autocomplete="current-password">' +
+        '<button class="eye" id="eye" type="button">顯示</button></div>' +
+        `<p class="msg" id="msg">${esc(message)}</p>` +
         '<button class="btn" id="go">登入</button></div>';
 
+      const pw = $('#pw');
+      const msg = $('#msg');
+      pw.focus();
+
+      // 顯示／隱藏密碼
+      $('#eye').onclick = () => {
+        const hidden = pw.type === 'password';
+        pw.type = hidden ? 'text' : 'password';
+        $('#eye').textContent = hidden ? '隱藏' : '顯示';
+      };
+
       const submit = async () => {
+        if (!pw.value) { msg.className = 'msg'; msg.textContent = '請先輸入密碼'; return; }
+
+        $('#go').disabled = true;
+        msg.className = 'msg ok';
+        msg.textContent = '登入中…';
+
         try {
-          const res = await api('login', { password: $('#pw').value });
+          const res = await api('login', { password: pw.value });
           token = sessionStorage.token = res.token;
           show();
         } catch (err) {
-          alert(err.message);
+          msg.className = 'msg';
+          msg.textContent = err.message;          // 直接顯示在頁面上（密碼錯誤、連線失敗等）
+          $('#go').disabled = false;
         }
       };
 
       $('#go').onclick = submit;
-      $('#pw').onkeydown = (e) => e.key === 'Enter' && submit();
+      pw.onkeydown = (e) => e.key === 'Enter' && submit();
     }
 
     /* ---------- 步驟 2：選組別 ---------- */
@@ -85,7 +113,7 @@
         '<div id="pane">載入中…</div>';
 
       $('#sw').onclick = () => { group = sessionStorage.group = ''; show(); };
-      $('#lo').onclick = () => { sessionStorage.clear(); location.reload(); };
+      $('#lo').onclick = () => logout();
       main.querySelectorAll('[data-t]').forEach((chip) => {
         chip.onclick = () => { tab = chip.dataset.t; show(); };
       });
@@ -179,7 +207,7 @@
       // 送出
       $('#ok', modal).onclick = async () => {
         const title = $('#t', modal).value.trim();
-        if (!title || !editor.text()) return alert('請輸入標題與內容');
+        if (!title || !editor.text()) return toast('請輸入標題與內容');
 
         try {
           $('#ok', modal).disabled = true;
@@ -245,7 +273,7 @@
       });
 
       $('#sv').onclick = async () => {
-        if (!$('#d').value || !$('#ti').value.trim()) return alert('請填日期與活動名稱');
+        if (!$('#d').value || !$('#ti').value.trim()) return toast('請填日期與活動名稱');
         await call('saveEvent', {
           id: editing.id,
           date: $('#d').value,
@@ -254,6 +282,7 @@
           title: $('#ti').value.trim(),
           group: $('#g').value,
         });
+        toast('已儲存');
         show();
       };
     }

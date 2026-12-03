@@ -101,14 +101,16 @@
     $('#fs').onclick = async () => {
       const title = $('#ft').value.trim();
       const name = $('#fn').value.trim();
-      if (!title || !name || !feedbackEditor.text()) return alert('請填寫標題、姓名與內容');
+      if (!title || !name || !feedbackEditor.text()) return toast('請填寫標題、姓名與內容');
 
       try {
         await api('feedback', { title, name, body: feedbackEditor.get() });
-        alert('已送出，謝謝你的意見！');
-        location.reload();
+        toast('已送出，謝謝你的意見！');
+        $('#ft').value = '';
+        $('#fn').value = '';
+        mkEditor(feedbackEditor);                 // 清空編輯器
       } catch (err) {
-        alert(err.message);
+        toast(err.message);
       }
     };
   </script>

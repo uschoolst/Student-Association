@@ -7,14 +7,15 @@
 // 部署 Apps Script 後，把「網頁應用程式網址」貼在這裡
 const API = 'https://script.google.com/macros/s/AKfycbxSjvsWWRVfmEVmd_sLd-TQRSf90INd6nZppuZAE8gy288WjwFFzogcAx59nwWlVlDWTg/exec';
 
-// 組別標籤顏色：[背景色, 文字色]。要新增或改名組別，記得 code.gs 的 GROUPS 也要同步改
+// 組別標籤顏色：[背景色, 文字色]（低飽和、六組各自不同）
+// 要新增或改名組別，記得 code.gs 的 GROUPS 也要同步改
 const GROUPS = {
-  公關組: ['#0F766E', '#fff'],
-  研發組: ['#4F6BED', '#fff'],
-  活動組: ['#F4A261', '#12332F'],
-  文書組: ['#64748B', '#fff'],
-  美宣組: ['#C44D7A', '#fff'],
-  總務組: ['#8A6D3B', '#fff'],
+  公關組: ['#F1DCE0', '#8A4856'],   // 玫瑰
+  研發組: ['#D8E6EC', '#3F6879'],   // 灰藍
+  活動組: ['#F2E6CC', '#8A6A2A'],   // 沙金
+  文書組: ['#E3DEF0', '#5E4F8A'],   // 薰衣草
+  美宣組: ['#F3DDD1', '#9A5A3C'],   // 陶土
+  總務組: ['#DDE8DA', '#4F6F4A'],   // 鼠尾草
 };
 
 
@@ -33,8 +34,37 @@ const fmt = (time) =>
 
 // 組別小標籤
 function tag(group) {
-  const [bg, fg] = GROUPS[group] || ['#888', '#fff'];
+  const [bg, fg] = GROUPS[group] || ['#E5E7EB', '#4B5563'];
   return `<span class="tag" style="background:${bg};color:${fg}">${esc(group)}</span>`;
+}
+
+
+/* ---------- 提示訊息（取代 alert / confirm）---------- */
+
+// 畫面下方浮出一則訊息，3 秒後消失
+function toast(message) {
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.textContent = message;
+  document.body.append(el);
+  setTimeout(() => el.remove(), 3000);
+}
+
+// 確認視窗：回傳 Promise，按「確定」得到 true，按「取消」得到 false
+function ask(message) {
+  return new Promise((resolve) => {
+    const modal = document.createElement('div');
+    modal.className = 'modal';
+    modal.innerHTML =
+      `<div class="card dialog"><p>${esc(message)}</p>` +
+      '<div class="row" style="justify-content:center">' +
+      '<button class="btn" id="yes">確定</button><button class="btn ghost" id="no">取消</button></div></div>';
+    document.body.append(modal);
+
+    const done = (answer) => { modal.remove(); resolve(answer); };
+    $('#yes', modal).onclick = () => done(true);
+    $('#no', modal).onclick = () => done(false);
+  });
 }
 
 
@@ -42,8 +72,14 @@ function tag(group) {
 
 // 用 POST 傳純文字，可避開瀏覽器的 CORS 預檢，Apps Script 才收得到
 async function api(action, data = {}) {
-  const res = await fetch(API, { method: 'POST', body: JSON.stringify({ action, ...data }) });
-  const json = await res.json();
+  let json;
+  try {
+    const res = await fetch(API, { method: 'POST', body: JSON.stringify({ action, ...data }) });
+    json = await res.json();
+  } catch (err) {
+    // 網址錯誤、沒部署給「所有人」、或沒網路，都會到這裡
+    throw new Error('無法連線到後端，請檢查 API 網址，以及部署的存取權是否為「所有人」');
+  }
   if (json.error) throw new Error(json.error);
   return json;
 }
@@ -53,7 +89,7 @@ async function api(action, data = {}) {
 
 // 只保留：粗體、項目符號、換行、螢光筆。其他標籤一律拆掉
 const ALLOWED_TAGS = ['b', 'strong', 'ul', 'ol', 'li', 'br', 'div', 'p'];
-const HIGHLIGHT_STYLE = /250,\s*225,\s*72|fae148/i;
+const OLD_HIGHLIGHT_STYLE = /250,\s*225,\s*72|fae148/i;     // 相容舊版存下來的螢光筆
 
 function clean(html) {
   const root = new DOMParser().parseFromString('<body>' + html, 'text/html').body;
@@ -65,11 +101,13 @@ function clean(html) {
       walk(child);
 
       const name = child.tagName.toLowerCase();
+      const isHighlight = name === 'span' &&
+        (child.classList.contains('hl') || OLD_HIGHLIGHT_STYLE.test(child.getAttribute('style') || ''));
       const stripAttrs = () => [...child.attributes].forEach((a) => child.removeAttribute(a.name));
 
       if (ALLOWED_TAGS.includes(name)) {
         stripAttrs();
-      } else if (name === 'span' && HIGHLIGHT_STYLE.test(child.getAttribute('style') || '')) {
+      } else if (isHighlight) {
         stripAttrs();
         child.className = 'hl';                               // 螢光筆
       } else {
@@ -79,6 +117,84 @@ function clean(html) {
   })(root);
 
   return root.innerHTML;
+}
+
+
+/* ---------- 螢光筆（自己處理選取範圍，可開關）---------- */
+
+// 選取的文字全都已有螢光筆 → 取消；否則 → 套上螢光筆
+function toggleHighlight(ed) {
+  const sel = getSelection();
+  if (!sel.rangeCount || sel.isCollapsed) return;
+  const range = sel.getRangeAt(0);
+  if (!ed.contains(range.commonAncestorContainer)) return;
+
+  // 先記下起訖位置（切割文字節點後位置會變）
+  const { startContainer, startOffset, endContainer, endOffset } = range;
+
+  // 1. 找出選取範圍內的文字節點
+  const nodes = [];
+  const walker = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const n = walker.currentNode;
+    const isListGap = !n.textContent.trim() && /^(UL|OL)$/.test(n.parentNode.nodeName);
+    if (range.intersectsNode(n) && !isListGap) nodes.push(n);
+  }
+  if (nodes[0] === startContainer && startOffset >= nodes[0].length) nodes.shift();   // 起點在節點尾端 = 沒選到
+  if (nodes.length && nodes.at(-1) === endContainer && endOffset <= 0) nodes.pop();   // 終點在節點開頭 = 沒選到
+  if (!nodes.length) return;
+
+  // 2. 頭尾兩個節點只選到一部分時，從選取點切開
+  const first = nodes[0];
+  const last = nodes.at(-1);
+  const from = first === startContainer ? startOffset : 0;
+  const to = last === endContainer ? endOffset : last.length;
+  if (to < last.length) last.splitText(to);
+  if (from > 0) nodes[0] = first.splitText(from);
+
+  // 3. 開或關
+  const inHighlight = (n) => n.parentElement.closest('.hl');
+  const removing = nodes.every(inHighlight);
+  const touched = [];
+
+  nodes.forEach((n) => {
+    if (removing) {
+      unwrapHighlight(n);
+      touched.push(n);
+    } else if (!inHighlight(n)) {
+      const span = document.createElement('span');
+      span.className = 'hl';
+      n.replaceWith(span);
+      span.append(n);
+      touched.push(span);
+    } else {
+      touched.push(n);
+    }
+  });
+
+  // 4. 還原選取範圍，方便連續操作
+  const after = document.createRange();
+  after.setStartBefore(touched[0]);
+  after.setEndAfter(touched.at(-1));
+  sel.removeAllRanges();
+  sel.addRange(after);
+}
+
+// 只拿掉這一段文字的螢光筆；同一個螢光筆裡的前後文字保留螢光筆
+function unwrapHighlight(node) {
+  const span = node.parentElement.closest('.hl');
+
+  if (node.parentNode === span) {
+    const before = span.cloneNode(false);
+    const behind = span.cloneNode(false);
+    while (span.firstChild !== node) before.append(span.firstChild);
+    while (node.nextSibling) behind.append(node.nextSibling);
+    if (before.firstChild) span.before(before);
+    if (behind.firstChild) span.after(behind);
+    span.replaceWith(node);
+  } else {
+    span.replaceWith(...span.childNodes);                     // 文字被包在粗體等標籤裡：整段取消
+  }
 }
 
 
@@ -101,17 +217,8 @@ function mkEditor(host, html = '') {
     // 用 mousedown 並阻止預設，才不會讓選取的文字失焦
     btn.onmousedown = (e) => {
       e.preventDefault();
-      const cmd = btn.dataset.c;
-
-      if (cmd === 'hl') {
-        // 已經是螢光筆就取消，否則套用 #FAE148
-        document.execCommand('styleWithCSS', false, true);
-        const isOn = /250,\s*225,\s*72/.test(document.queryCommandValue('hiliteColor'));
-        document.execCommand('hiliteColor', false, isOn ? 'transparent' : '#FAE148');
-        document.execCommand('styleWithCSS', false, false);
-      } else {
-        document.execCommand(cmd);
-      }
+      if (btn.dataset.c === 'hl') toggleHighlight(ed);
+      else document.execCommand(btn.dataset.c);
     };
   });
 
@@ -174,7 +281,7 @@ function cal(host, events) {
       const bars = events
         .filter((e) => e.date <= date && date <= (e.end || e.date))
         .map((e) => {
-          const [bg, fg] = GROUPS[e.group] || ['#888', '#fff'];
+          const [bg, fg] = GROUPS[e.group] || ['#E5E7EB', '#4B5563'];
           return `<em style="background:${bg};color:${fg}" title="${esc(e.time + ' ' + e.title)}">${esc(e.title)}</em>`;
         })
         .join('');
