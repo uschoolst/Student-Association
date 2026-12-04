@@ -9,6 +9,8 @@
   --gray:      #7A8294;   /* 次要文字 */
   --bg:        #F6F5F2;   /* 頁面底色 */
   --shadow:    0 6px 22px rgba(47, 58, 82, .07);
+  --float:       0 6px 14px rgba(47, 58, 82, .15), inset 0 1px 0 rgba(255, 255, 255, .8);   /* 按鈕漂浮陰影 */
+  --float-hover: 0 14px 26px rgba(47, 58, 82, .22), inset 0 1px 0 rgba(255, 255, 255, .8);
   --radius:    16px;
 }
 
@@ -50,7 +52,6 @@ nav a {
   color: #fff;
   font-size: 15px;
   text-decoration: none;
-  transition: background .2s;
 }
 
 nav a:hover { background: rgba(255, 255, 255, .24); }
@@ -68,7 +69,6 @@ nav a.on    { background: #fff; color: var(--dark); }
   color: var(--dark);
   font-size: 15px;
   cursor: pointer;
-  transition: all .2s;
 }
 
 .chip:hover { border-color: var(--primary); }
@@ -138,7 +138,7 @@ input:focus, select:focus, .ed:focus {
   box-shadow: 0 0 0 3px rgba(92, 111, 145, .18);
 }
 
-/* 圓形漂浮工具列 */
+/* 圓形工具列按鈕 */
 .tb { display: flex; gap: 12px; margin-bottom: 14px; }
 
 .tb button {
@@ -152,23 +152,7 @@ input:focus, select:focus, .ed:focus {
   background: linear-gradient(145deg, #fff, var(--soft));
   color: var(--dark);
   cursor: pointer;
-  box-shadow: 0 8px 18px rgba(47, 58, 82, .16), inset 0 1px 0 #fff;
-  animation: float 3.6s ease-in-out infinite;
-  transition: box-shadow .2s;
 }
-
-.tb button:nth-child(2) { animation-delay: .5s; }
-.tb button:nth-child(3) { animation-delay: 1s; }
-
-.tb button:hover   { animation: none; transform: translateY(-5px); box-shadow: 0 14px 24px rgba(47, 58, 82, .2), inset 0 1px 0 #fff; }
-.tb button:active  { animation: none; transform: scale(.92); }
-
-@keyframes float {
-  0%, 100% { transform: translateY(0); }
-  50%      { transform: translateY(-3px); }
-}
-
-@media (prefers-reduced-motion: reduce) { .tb button { animation: none; } }
 
 .ed {
   min-height: 140px;
@@ -194,17 +178,14 @@ input:focus, select:focus, .ed:focus {
   border: 0; border-radius: 50%;
   background: linear-gradient(145deg, #fff, var(--soft));
   color: var(--primary);
-  box-shadow: 0 3px 8px rgba(47, 58, 82, .14);
   cursor: pointer;
-  transition: transform .15s, box-shadow .15s;
 }
-.eye:hover { transform: translateY(-1px); box-shadow: 0 6px 12px rgba(47, 58, 82, .2); }
 
 /* 表單下方的提示文字 */
 .msg    { min-height: 1.7em; margin: 0 0 8px; font-size: 14px; color: #9B5560; }
 .msg.ok { color: #4F7A5E; }
 
-/* ===== 按鈕 ===== */
+/* ===== 按鈕外觀 ===== */
 .btn {
   padding: 8px 22px;
   border: 0;
@@ -213,15 +194,41 @@ input:focus, select:focus, .ed:focus {
   color: #fff;
   font: inherit;
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(92, 111, 145, .28);
-  transition: transform .15s, filter .15s;
 }
 
-.btn:hover    { filter: brightness(1.06); transform: translateY(-1px); }
-.btn:disabled { opacity: .5; cursor: default; transform: none; }
+.btn.ghost { padding: 3px 16px; background: linear-gradient(145deg, #fff, var(--soft)); color: var(--primary); border: 1px solid var(--line); }
+.btn:disabled { opacity: .5; cursor: default; }
 
-.btn.ghost { padding: 3px 16px; background: none; color: var(--primary); border: 1px solid var(--primary); box-shadow: none; }
-.btn.ghost:hover { background: var(--soft); }
+/* ===== 按鈕：全站統一的漂浮風格 =====
+   所有按鈕共用同樣的陰影、滑過浮起、按下下沉；
+   主要按鈕、圓形按鈕會再輕輕上下浮動。要調整浮動感，改這一段就好。 */
+.btn, .chip, nav a, .tb button, .ch button, .eye {
+  box-shadow: var(--float);
+  transition: transform .18s, box-shadow .18s, filter .18s, background .2s;
+}
+
+:is(.btn, .chip, nav a, .tb button, .ch button, .eye):not(:disabled):hover {
+  animation: none;
+  transform: translateY(-3px);
+  box-shadow: var(--float-hover);
+}
+
+:is(.btn, .chip, nav a, .tb button, .ch button, .eye):not(:disabled):active {
+  animation: none;
+  transform: translateY(0) scale(.96);
+}
+
+.btn:not(.ghost), .tb button, .ch button, .eye { animation: float 3.6s ease-in-out infinite; }
+.tb button:nth-child(2) { animation-delay: .5s; }
+.tb button:nth-child(3) { animation-delay: 1s; }
+.btn:disabled { animation: none; }
+
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-3px); }
+}
+
+@media (prefers-reduced-motion: reduce) { .btn, .tb button, .ch button, .eye { animation: none; } }
 
 /* ===== 版面小工具 ===== */
 .row  { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -250,8 +257,7 @@ input:focus, select:focus, .ed:focus {
 /* ===== 行事曆 ===== */
 .ch { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
 
-.ch button { width: 34px; height: 34px; border: 0; border-radius: 50%; background: var(--soft); color: var(--dark); font-size: 18px; cursor: pointer; }
-.ch button:hover { background: #dbe1ec; }
+.ch button { width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: linear-gradient(145deg, #fff, var(--soft)); color: var(--dark); font-size: 18px; cursor: pointer; }
 
 .cg { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
 .wd { text-align: center; font-style: normal; font-size: 13px; color: var(--gray); }

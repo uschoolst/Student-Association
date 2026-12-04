@@ -5,9 +5,12 @@
 /* ---------- 設定 ---------- */
 
 // 部署 Apps Script 後，把「網頁應用程式網址」貼在這裡
-const API = 'https://script.google.com/macros/s/AKfycbwC0PSkxX0mvjIqfmZzbHzfPcJ4Mx_Wz2olZ8BfzMKCCW6KKQk0CIgLF-NVEOhcYDdw8g/exec';
+const API = 'https://script.google.com/macros/s/AKfycbyywwlThnQyWXobRi-XQSSQp3OI602Nal2fQlafUMOiYX8ymyINMCLHCpjAD6NY-EseNQ/exec';
 
-// 組別標籤顏色：[背景色, 文字色]（低飽和、六組各自不同）
+// 「全部」= 不分組（全體公告、不指定組別的意見）
+const ALL = '全部';
+
+// 組別標籤顏色：[背景色, 文字色]（低飽和、各組各自不同）
 // 要新增或改名組別，記得 code.gs 的 GROUPS 也要同步改
 const GROUPS = {
   公關組: ['#F1DCE0', '#8A4856'],   // 玫瑰
@@ -16,6 +19,7 @@ const GROUPS = {
   文書組: ['#E3DEF0', '#5E4F8A'],   // 薰衣草
   美宣組: ['#F3DDD1', '#9A5A3C'],   // 陶土
   總務組: ['#DDE8DA', '#4F6F4A'],   // 鼠尾草
+  全部:   ['#E6E3DC', '#4A4F5C'],   // 暖灰（全體）
 };
 
 
@@ -38,6 +42,10 @@ function tag(group) {
   return `<span class="tag" style="background:${bg};color:${fg}">${esc(group)}</span>`;
 }
 
+
+// 組別下拉選單的選項；selected 是預設選中的組別
+const groupOptions = (selected) =>
+  Object.keys(GROUPS).map((g) => `<option${g === selected ? ' selected' : ''}>${g}</option>`).join('');
 
 // 把組別顏色變成 CSS 變數，卡片用它來上色（--gb 淡底色、--gc 主色）
 function groupVars(group) {

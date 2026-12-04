@@ -4,8 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>學生會公告</title>
-  <link rel="stylesheet" href="style.css?v=4">
-  <link rel="icon" href="https://i.meee.com.tw/9A7xDcC.png" type="image/x-icon">
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
   <header>
@@ -23,7 +22,7 @@
     <section id="f"></section>
   </main>
 
-  <script src="common.js?v=4"></script>
+  <script src="common.js?v=5"></script>
   <script>
     let announcements = [];
     let events = [];
@@ -45,12 +44,12 @@
     function drawAnnouncements() {
       const chips =
         `<span class="chip${filterGroup ? '' : ' on'}" data-g="">全部</span>` +
-        Object.keys(GROUPS)
+        Object.keys(GROUPS).filter((g) => g !== ALL)
           .map((g) => `<span class="chip${filterGroup === g ? ' on' : ''}" data-g="${g}">${g}</span>`)
           .join('');
 
       const cards = announcements
-        .filter((a) => !filterGroup || a.group === filterGroup)
+        .filter((a) => !filterGroup || a.group === filterGroup || a.group === ALL)   // 選某一組時，也顯示「全部」的公告
         .map((a) => annCard(a))
         .join('');
 
@@ -71,7 +70,7 @@
       $('#c').innerHTML =
         '<div class="card" id="cal"></div>' +
         '<h3>近期活動</h3>' +
-        (upcoming.map(evRow).join('') || '<p class="meta">近期沒有活動</p>');
+        (upcoming.map((e) => evRow(e)).join('') || '<p class="meta">近期沒有活動</p>');
 
       cal($('#cal'), events);
     }
@@ -108,6 +107,9 @@
         '<h3>提供意見</h3>' +
         '<input id="ft" placeholder="標題" maxlength="100">' +
         '<input id="fn" placeholder="提供者姓名" maxlength="50">' +
+        '<input id="fid" placeholder="學號" maxlength="20" autocomplete="off">' +
+        '<div class="meta" style="margin-bottom:4px">想詢問或回饋的組別（不確定請選「全部」）</div>' +
+        `<select id="fg">${groupOptions(ALL)}</select>` +
         '<div id="fe"></div>' +
         '<button class="btn" id="fs">送出</button>' +
       '</div>';
@@ -116,23 +118,31 @@
     mkEditor(feedbackEditor);
 
     $('#fs').onclick = async () => {
-      const title = $('#ft').value.trim();
-      const name = $('#fn').value.trim();
-      const body = feedbackEditor.get();
-      if (!title || !name || !feedbackEditor.text()) return toast('請填寫標題、姓名與內容');
+      const form = {
+        title: $('#ft').value.trim(),
+        name: $('#fn').value.trim(),
+        studentId: $('#fid').value.trim(),
+        group: $('#fg').value,
+        body: feedbackEditor.get(),
+      };
+
+      if (!form.title || !form.name || !feedbackEditor.text()) return toast('請填寫標題、姓名與內容');
+      if (!/^[A-Za-z0-9]{3,20}$/.test(form.studentId)) return toast('請填寫正確的學號（英文或數字，3～20 碼）');
 
       // 先清空表單、顯示已送出（不讓人乾等），真的失敗再把內容放回去
-      $('#ft').value = '';
-      $('#fn').value = '';
+      ['#ft', '#fn', '#fid'].forEach((id) => { $(id).value = ''; });
+      $('#fg').value = ALL;
       mkEditor(feedbackEditor);
       toast('已送出，謝謝你的意見！');
 
       try {
-        await api('feedback', { title, name, body });
+        await api('feedback', form);
       } catch (err) {
-        $('#ft').value = title;
-        $('#fn').value = name;
-        mkEditor(feedbackEditor, body);
+        $('#ft').value = form.title;
+        $('#fn').value = form.name;
+        $('#fid').value = form.studentId;
+        $('#fg').value = form.group;
+        mkEditor(feedbackEditor, form.body);
         toast('送出失敗：' + err.message);
       }
     };

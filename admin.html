@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>學生會公告端</title>
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
   <header><h1>學生會公告端</h1></header>
   <main id="m"></main>
 
-  <script src="common.js?v=4"></script>
+  <script src="common.js?v=5"></script>
   <script>
     /* =====================================================
        狀態
@@ -21,6 +21,7 @@
     let DB = null;                              // 本機資料：{ announcements, events, feedback }
     let pending = 0;                            // 還在送往後端的操作數量
     let needRefresh = true;                     // 切換分頁時，在背景向後端更新資料
+    let fbAll = false;                          // 意見箱：是否顯示所有組別的意見
     let editing = {};                           // 活動分頁：正在編輯的活動（空物件 = 新增）
     const main = $('#m');
     const DRIVE = 'https://lh3.googleusercontent.com/d/';
@@ -218,7 +219,7 @@
 
     function drawAnnouncements() {
       if (tab !== 'a') return;
-      const mine = DB.announcements.filter((a) => a.group === group);
+      const mine = DB.announcements.filter((a) => group === ALL || a.group === group || a.group === ALL);
 
       $('#pane').innerHTML =
         '<button class="btn" id="nw">＋ 新增公告</button><div style="height:14px"></div>' +
@@ -253,10 +254,16 @@
       // 附圖清單：id 是雲端硬碟檔案、src 是顯示用的圖、up 代表還在上傳
       const items = JSON.parse(a.imgs || '[]').map((id) => ({ id, src: DRIVE + id, up: false }));
 
+      // 可選的公告組別：自己的組別或「全部」；用「全部」身分登入的人可選任何組別
+      const startGroup = a.group || group;
+      const choices = group === ALL ? Object.keys(GROUPS) : [...new Set([startGroup, group, ALL])];
+
       const modal = document.createElement('div');
       modal.className = 'modal';
       modal.innerHTML =
-        `<div class="card ann" style="${groupVars(group)}"><h3>${a.id ? '編輯' : '新增'}公告 ${tag(group)}</h3>` +
+        `<div class="card ann" style="${groupVars(startGroup)}"><h3>${a.id ? '編輯' : '新增'}公告 <span id="tg">${tag(startGroup)}</span></h3>` +
+        '<div class="meta" style="margin-bottom:4px">公告組別</div>' +
+        `<select id="gs">${choices.map((g) => `<option${g === startGroup ? ' selected' : ''}>${g}</option>`).join('')}</select>` +
         `<input id="t" placeholder="標題" maxlength="100" value="${esc(a.title)}">` +
         '<div id="e"></div>' +
         '<b>附圖</b><div class="thumbs" id="th"></div>' +
@@ -267,6 +274,13 @@
 
       const editor = $('#e', modal);
       mkEditor(editor, clean(a.body || ''));
+
+      // 換組別時，卡片顏色和標籤跟著換
+      $('#gs', modal).onchange = () => {
+        const g = $('#gs', modal).value;
+        $('.card', modal).style.cssText = groupVars(g);
+        $('#tg', modal).innerHTML = tag(g);
+      };
 
       // 縮圖列（點圖片可移除，上傳中的不能點）
       function drawThumbs() {
@@ -309,7 +323,7 @@
         const now = new Date().toISOString();
         const rec = {
           id: a.id || newId(),
-          group,
+          group: $('#gs', modal).value,
           title,
           body: editor.get(),
           imgs: JSON.stringify(items.map((it) => it.id)),
@@ -324,7 +338,7 @@
             if (i < 0) DB.announcements.unshift(rec);
             else DB.announcements[i] = rec;
           },
-          () => call('saveAnn', { id: rec.id, group, title, body: rec.body, imgs: rec.imgs }),
+          () => call('saveAnn', { id: rec.id, group: rec.group, title, body: rec.body, imgs: rec.imgs }),
           '公告已送出'
         );
       };
@@ -348,10 +362,6 @@
       editing = {};
       const events = [...DB.events].sort((x, y) => (x.date < y.date ? -1 : 1));
 
-      const groupOptions = Object.keys(GROUPS)
-        .map((g) => `<option${g === group ? ' selected' : ''}>${g}</option>`)
-        .join('');
-
       const list = events.map((x, i) => evRow(x,
         `<div class="acts"><button class="btn ghost" data-e="${i}">編輯</button>` +
         `<button class="btn ghost" data-d="${i}">刪除</button></div>`
@@ -366,7 +376,7 @@
           '</div>' +
           '<input id="tm" placeholder="時間（例：16:00–17:30，可空白）">' +
           '<input id="ti" placeholder="活動名稱">' +
-          `<select id="g">${groupOptions}</select>` +
+          `<select id="g">${groupOptions(group)}</select>` +
           '<button class="btn" id="sv">儲存</button>' +
         '</div>' +
         '<div id="cal" class="card"></div>' +
@@ -433,17 +443,30 @@
 
     function drawFeedback() {
       if (tab !== 'f') return;
-      const items = DB.feedback;
 
-      $('#pane').innerHTML =
-        items.map((x, i) =>
-          `<div class="card"><span class="meta">${fmt(x.created)} · ${esc(x.name)}</span>` +
+      // 預設只看「指定給本組」和「全部」的意見；用「全部」身分登入就一律全看
+      const shown = DB.feedback.filter((x) => group === ALL || fbAll || !x.group || x.group === ALL || x.group === group);
+
+      const chips = group === ALL ? '' :
+        '<div class="chips">' +
+        `<span class="chip${fbAll ? '' : ' on'}" data-f="0">${group}＋全部</span>` +
+        `<span class="chip${fbAll ? ' on' : ''}" data-f="1">所有意見</span></div>`;
+
+      const cards = shown.map((x, i) => {
+        const g = x.group || ALL;
+        return `<div class="card ann" style="${groupVars(g)}">${tag(g)}` +
+          `<span class="meta">${fmt(x.created)} · ${esc(x.name)}${x.studentId ? '（' + esc(x.studentId) + '）' : ''}</span>` +
           `<h3>${esc(x.title)}</h3><div class="body">${clean(x.body)}</div>` +
-          `<div class="acts"><button class="btn ghost" data-d="${i}">刪除</button></div></div>`
-        ).join('') || '<p class="meta">目前沒有意見</p>';
+          `<div class="acts"><button class="btn ghost" data-d="${i}">刪除</button></div></div>`;
+      }).join('');
 
+      $('#pane').innerHTML = chips + (cards || '<p class="meta">目前沒有意見</p>');
+
+      $('#pane').querySelectorAll('[data-f]').forEach((chip) => {
+        chip.onclick = () => { fbAll = chip.dataset.f === '1'; drawFeedback(); };
+      });
       $('#pane').querySelectorAll('[data-d]').forEach((b) => {
-        b.onclick = () => remove('fb', items[b.dataset.d].id);
+        b.onclick = () => remove('fb', shown[b.dataset.d].id);
       });
     }
 
