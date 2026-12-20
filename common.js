@@ -5,7 +5,7 @@
 /* ---------- 設定 ---------- */
 
 // 部署 Apps Script 後，把「網頁應用程式網址」貼在這裡
-const API = 'https://script.google.com/macros/s/AKfycbyywwlThnQyWXobRi-XQSSQp3OI602Nal2fQlafUMOiYX8ymyINMCLHCpjAD6NY-EseNQ/exec';
+const API = 'https://script.google.com/macros/s/AKfycbw6V6t3_bT5Fq6-AKRCPaVtoT-A_zGMgS2LMlO5DZgz1Iw1K4FWscryZWfKQe1-_Gj69A/exec';
 
 // 「全部」= 不分組（全體公告、不指定組別的意見）
 const ALL = '全部';
@@ -66,7 +66,7 @@ function toast(message) {
   el.className = 'toast';
   el.textContent = message;
   document.body.append(el);
-  setTimeout(() => el.remove(), 3000);
+  setTimeout(() => el.remove(), Math.max(3000, message.length * 180));   // 字越多停留越久
 }
 
 // 確認視窗：回傳 Promise，按「確定」得到 true，按「取消」得到 false

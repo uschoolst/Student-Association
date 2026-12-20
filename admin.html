@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>學生會公告端</title>
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
   <header><h1>學生會公告端</h1></header>
   <main id="m"></main>
 
-  <script src="common.js?v=5"></script>
+  <script src="common.js?v=6"></script>
   <script>
     /* =====================================================
        狀態
@@ -51,8 +51,8 @@
       apply();
       show();
       try {
-        await request();
-        if (doneMessage) toast(doneMessage);
+        const result = await request();
+        if (doneMessage) toast(typeof doneMessage === 'function' ? doneMessage(result) : doneMessage);
       } catch (err) {
         DB = JSON.parse(backup);                // 失敗：還原（錯誤訊息 call() 已經顯示）
         show();
@@ -268,6 +268,7 @@
         '<div id="e"></div>' +
         '<b>附圖</b><div class="thumbs" id="th"></div>' +
         '<input type="file" id="fi" accept="image/*" multiple>' +
+        '<label class="mailrow"><input type="checkbox" id="mail" disabled><span id="mailtxt">計算收件人中…</span></label>' +
         '<div class="row"><button class="btn" id="ok">送出</button>' +
         '<button class="btn ghost" id="cx">取消</button></div></div>';
       document.body.append(modal);
@@ -314,11 +315,32 @@
 
       $('#cx', modal).onclick = () => modal.remove();
 
+      // 查詢收件人數與今日寄信額度，決定能不能勾選「寄 Email」（新公告預設勾選）
+      let mailInfo = null;
+      api('mailInfo', { token })
+        .then((info) => {
+          mailInfo = info;
+          const box = $('#mail', modal);
+          const text = $('#mailtxt', modal);
+          if (!info.count) text.textContent = '寄 Email 通知（尚未設定收件名單）';
+          else if (info.need > info.remaining) text.textContent = `寄 Email 通知（今日額度不足：需要 ${info.need} 封、剩 ${info.remaining} 封）`;
+          else {
+            box.disabled = false;
+            box.checked = !a.id;
+            text.textContent = `同時寄 Email 通知全校（${info.count} 位收件人）`;
+          }
+        })
+        .catch(() => { $('#mailtxt', modal).textContent = '寄 Email 通知（無法取得收件名單）'; });
+
       // 送出：視窗馬上關閉，公告立刻出現在清單
-      $('#ok', modal).onclick = () => {
+      $('#ok', modal).onclick = async () => {
         const title = $('#t', modal).value.trim();
         if (!title || !editor.text()) return toast('請輸入標題與內容');
         if (items.some((it) => it.up)) return toast('圖片還在上傳，請稍候一下');
+
+        // 要寄 Email 時再確認一次（寄出後無法收回）
+        const sendMail = $('#mail', modal).checked && !$('#mail', modal).disabled;
+        if (sendMail && !(await ask(`將寄 Email 給 ${mailInfo.count} 位收件人，寄出後無法收回。確定要寄嗎？`))) return;
 
         const now = new Date().toISOString();
         const rec = {
@@ -331,6 +353,7 @@
           updated: now,
         };
         modal.remove();
+        if (sendMail) toast('公告已送出，Email 寄送中，請稍候…');
 
         mutate(
           () => {
@@ -338,8 +361,12 @@
             if (i < 0) DB.announcements.unshift(rec);
             else DB.announcements[i] = rec;
           },
-          () => call('saveAnn', { id: rec.id, group: rec.group, title, body: rec.body, imgs: rec.imgs }),
-          '公告已送出'
+          () => call('saveAnn', { id: rec.id, group: rec.group, title, body: rec.body, imgs: rec.imgs, mail: sendMail }),
+          (res) => {
+            if (!res.mail) return '公告已送出';
+            if (res.mail.error) return `公告已送出，但 Email 沒寄成功：${res.mail.error}${res.mail.sent ? `（已寄出 ${res.mail.sent} 位）` : ''}`;
+            return `公告已送出，Email 已寄給 ${res.mail.sent} 位收件人`;
+          }
         );
       };
     }

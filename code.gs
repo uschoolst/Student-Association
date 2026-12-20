@@ -7,7 +7,11 @@
    3. 執行一次 setup() 並授權（會建立三個工作表）
    4. 「部署 > 新增部署作業 > 網頁應用程式」
       執行身分：我　存取權：所有人
-   5. 之後改程式要「部署 > 管理部署作業 > 編輯 > 新版本」，網址不會變
+   5. （Email 功能）到「專案設定 > 指令碼屬性」可新增：
+        SITE_URL  = 學生端網址（寄出的信會附「到公告網站查看」按鈕，可不填）
+        REPLY_TO  = 收到回信的信箱（可不填）
+      收件人 Email 請貼在試算表的「收件名單」工作表（第一欄 email）
+   6. 之後改程式要「部署 > 管理部署作業 > 編輯 > 新版本」，網址不會變
    ===================================================== */
 
 /* ---------- 設定 ---------- */
@@ -21,6 +25,7 @@ const SHEETS = {
   '公告區': ['id', 'group', 'title', 'body', 'imgs', 'created', 'updated'],
   '意見區': ['id', 'created', 'title', 'name', 'body', 'group', 'studentId'],   // 後兩欄是新加的，舊資料這兩格會是空的
   '活動區': ['id', 'date', 'end', 'time', 'title', 'group'],
+  '收件名單': ['email', 'name'],            // 全校 Email 名單（name 可空白）
 };
 
 const MAX_LOGIN_FAILS = 5;          // 密碼錯幾次會鎖
@@ -28,6 +33,8 @@ const LOCK_SECONDS    = 600;        // 鎖多久（秒）
 const SESSION_SECONDS = 21600;      // 登入有效時間（秒，6 小時）
 const LIST_CACHE_SECONDS = 300;     // 公告列表的快取時間（寫入時會立刻清掉，所以不會看到舊資料）
 const IMAGE_FOLDER    = '學生會公告圖片';
+const MAIL_BATCH     = 50;          // 每封信最多密件收件人數（Google 限制每封最多 50 人）
+const MAIL_SENDER    = '學生會公告系統';   // 收件人看到的寄件人名稱
 
 const props = PropertiesService.getScriptProperties();
 const cache = CacheService.getScriptCache();
@@ -41,6 +48,7 @@ function setup() {
     getSheet(name).getRange(1, 1, 1, SHEETS[name].length).setValues([SHEETS[name]]);
   });
   DriveApp.getRootFolder();         // 觸發雲端硬碟授權
+  MailApp.getRemainingDailyQuota(); // 觸發寄信授權
 }
 
 function doGet() {
@@ -91,7 +99,8 @@ function handle(q) {
   if (action === 'saveAnn') {
     if (!GROUPS.includes(q.group) || !q.title || !q.body) throw new Error('資料不完整');
     saveRow('公告區', q, ['group', 'title', 'body', 'imgs']);
-    return { ok: 1 };
+    // 勾選「寄 Email」才寄；寄信失敗不影響公告本身，錯誤原因會回傳給前端顯示
+    return q.mail ? { ok: 1, mail: sendAnnouncementMail(q) } : { ok: 1 };
   }
 
   if (action === 'saveEvent') {
@@ -108,6 +117,11 @@ function handle(q) {
   }
 
   if (action === 'listFb') return { items: readRows('意見區').reverse() };
+
+  if (action === 'mailInfo') {
+    const count = getRecipients().length;
+    return { count, need: count + Math.ceil(count / MAIL_BATCH), remaining: MailApp.getRemainingDailyQuota() };
+  }
 
   if (action === 'upload') return { id: uploadImage(q.data) };
 
@@ -251,4 +265,97 @@ function uploadImage(base64) {
   const file = folder.createFile(blob);
   file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   return file.getId();
+}
+
+
+/* ---------- 寄 Email ---------- */
+
+// 讀出「收件名單」的 Email（去掉空白、格式錯誤、重複的）
+function getRecipients() {
+  const sheet = getSheet('收件名單');
+  const last = sheet.getLastRow();
+  if (last < 2) return [];
+
+  const seen = {};
+  return sheet.getRange(2, 1, last - 1, 1).getValues()
+    .map((row) => String(row[0]).trim().toLowerCase())
+    .filter((email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && !seen[email] && (seen[email] = true));
+}
+
+// 以密件副本（BCC）分批寄給全校，收件人看不到彼此的信箱。回傳 { sent } 或 { sent, error }
+function sendAnnouncementMail(a) {
+  let sent = 0;
+  try {
+    const list = getRecipients();
+    if (!list.length) return { sent, error: '收件名單是空的（請在「收件名單」工作表貼上 Email）' };
+
+    const need = list.length + Math.ceil(list.length / MAIL_BATCH);   // 每封信的「收件人」也算一個額度
+    const remaining = MailApp.getRemainingDailyQuota();
+    if (need > remaining) return { sent, error: '今日寄信額度不足（需要 ' + need + '、剩 ' + remaining + '）' };
+
+    const options = {
+      to: Session.getEffectiveUser().getEmail(),
+      subject: ('【學生會公告】' + a.group + '｜' + a.title).replace(/[\r\n]+/g, ' '),
+      htmlBody: buildMail(a),
+      body: a.title + '\n\n' + htmlToText(a.body),
+      name: MAIL_SENDER,
+    };
+    const replyTo = props.getProperty('REPLY_TO');
+    if (replyTo) options.replyTo = replyTo;
+
+    for (let i = 0; i < list.length; i += MAIL_BATCH) {
+      const batch = list.slice(i, i + MAIL_BATCH);
+      MailApp.sendEmail(Object.assign({}, options, { bcc: batch.join(',') }));
+      sent += batch.length;
+    }
+    return { sent };
+  } catch (err) {
+    return { sent, error: err.message };
+  }
+}
+
+// 信件版型（信箱不支援細螢光筆，所以螢光筆改成整塊黃底）
+function buildMail(a) {
+  const siteUrl = props.getProperty('SITE_URL') || '';
+  const time = Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy/MM/dd HH:mm');
+
+  let ids = [];
+  try { ids = JSON.parse(a.imgs || '[]'); } catch (err) { /* 沒有附圖 */ }
+  const images = ids
+    .filter((id) => /^[\w-]+$/.test(id))
+    .map((id) => '<img src="https://lh3.googleusercontent.com/d/' + id + '" style="max-width:100%;border-radius:8px;margin-top:10px">')
+    .join('');
+
+  const button = siteUrl
+    ? '<p style="margin:24px 0 0"><a href="' + escapeHtml(siteUrl) + '" style="display:inline-block;padding:10px 22px;border-radius:10px;background:#5C6F91;color:#fff;text-decoration:none">到公告網站查看</a></p>'
+    : '';
+
+  return '<div style="max-width:600px;margin:0 auto;font-family:\'Noto Sans TC\',\'Microsoft JhengHei\',sans-serif;color:#2B3445;line-height:1.75">' +
+    '<div style="padding:16px 22px;background:#2F3A52;color:#fff;border-radius:14px 14px 0 0;font-size:15px;letter-spacing:.08em">學生會公告</div>' +
+    '<div style="padding:22px;border:1px solid #E6E3DC;border-top:0;border-radius:0 0 14px 14px">' +
+      '<div style="font-size:13px;color:#7A8294">' + escapeHtml(a.group) + '　' + time + '</div>' +
+      '<h2 style="margin:6px 0 12px;font-size:20px;color:#2F3A52">' + escapeHtml(a.title) + '</h2>' +
+      '<div>' + cleanMailHtml(a.body) + '</div>' + images + button +
+    '</div>' +
+    '<p style="font-size:12px;color:#7A8294;text-align:center">這是學生會公告系統自動寄出的通知信</p></div>';
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+// 只留下粗體、項目符號、換行、螢光筆，其他標籤一律去掉
+function cleanMailHtml(html) {
+  return String(html).replace(/<\/?([a-z0-9]+)[^>]*>/gi, (tag, name) => {
+    name = name.toLowerCase();
+    const closing = tag.charAt(1) === '/';
+    if (name === 'span') return closing ? '</span>' : (/class="hl"/.test(tag) ? '<span style="background-color:#FAE148;">' : '<span>');
+    if (['b', 'strong', 'ul', 'ol', 'li', 'br', 'div', 'p'].indexOf(name) >= 0) return closing ? '</' + name + '>' : '<' + name + '>';
+    return '';
+  });
+}
+
+// 純文字版本（給不支援 HTML 的信箱）
+function htmlToText(html) {
+  return String(html).replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li)>/gi, '\n').replace(/<[^>]+>/g, '');
 }

@@ -133,6 +133,10 @@ input, select {
   transition: border-color .2s, box-shadow .2s;
 }
 
+/* 勾選框（不要被上面的 input 樣式拉成整行）*/
+input[type="checkbox"] { width: auto; margin: 0 8px 0 0; padding: 0; accent-color: var(--primary); }
+.mailrow { display: flex; align-items: center; margin: 6px 0 14px; font-size: 14px; color: var(--dark); }
+
 input:focus, select:focus, .ed:focus {
   border-color: var(--primary);
   box-shadow: 0 0 0 3px rgba(92, 111, 145, .18);
